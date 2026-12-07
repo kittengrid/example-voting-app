@@ -1,0 +1,33 @@
+services:
+  - name: vote
+    cmd: docker
+    args: ["run", "--rm", "--network", "host", "--add-host", "redis:127.0.0.1", "kittengrid-vote", "gunicorn", "app:app", "--bind", "127.0.0.1:8080", "--log-file", "-", "--access-logfile", "-", "--workers", "4", "--keep-alive", "0"]
+    port: 8080
+    health_check:
+      path: /
+      interval: 10
+      timeout: 3
+      retries: 3
+  - name: result
+    cmd: bash
+    args:
+      - "-c"
+      - |
+        docker run --rm --init --network host --add-host redis:127.0.0.1 --add-host db:127.0.0.1 kittengrid-worker &
+        worker_pid=$!
+        docker run --rm --network host --add-host db:127.0.0.1 --env PORT=8081 kittengrid-result &
+        result_pid=$!
+        cleanup() {
+          kill "$worker_pid" "$result_pid" 2>/dev/null || true
+          wait "$worker_pid" "$result_pid" 2>/dev/null || true
+        }
+        trap cleanup EXIT
+        trap 'exit 143' TERM
+        trap 'exit 130' INT
+        wait -n "$worker_pid" "$result_pid"
+    port: 8081
+    health_check:
+      path: /
+      interval: 10
+      timeout: 3
+      retries: 3

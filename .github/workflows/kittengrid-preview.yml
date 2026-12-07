@@ -1,0 +1,52 @@
+name: Kittengrid Preview
+on:
+  pull_request:
+    types:
+    - opened
+    - synchronize
+    - reopened
+    - ready_for_review
+  workflow_dispatch:
+    inputs:
+      pull_request_number:
+        description: PR number to deploy (trusted PRs only)
+        required: true
+        type: string
+jobs:
+  kittengrid:
+    if: ${{ github.event_name == 'workflow_dispatch' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/pull/{0}/head', inputs.pull_request_number) || github.event.pull_request.head.sha }}
+        persist-credentials: false
+    - name: Build vote image
+      run: docker build --target final --tag kittengrid-vote ./vote
+    - name: Build result image
+      run: docker build --tag kittengrid-result ./result
+    - name: Build worker image
+      run: docker build --tag kittengrid-worker ./worker
+    - name: Preview Application
+      uses: kittengrid/actions/preview@main
+      with:
+        api-key: ${{ secrets.KITTENGRID_API_KEY }}
+        pull-request-number: ${{ inputs.pull_request_number }}
+    services:
+      redis:
+        image: redis:alpine
+        ports:
+        - 127.0.0.1:6379:6379
+        options: --health-cmd 'redis-cli ping' --health-interval 5s --health-timeout 3s --health-retries 10
+      db:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+        - 127.0.0.1:5432:5432
+        options: --health-cmd 'pg_isready -h 127.0.0.1 -U postgres -d postgres' --health-interval 5s --health-timeout 3s --health-retries 10
